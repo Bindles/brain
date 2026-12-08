@@ -272,11 +272,19 @@ budgets; the gateway lowers them when a provider pushes back.
 | NVIDIA NIM | `brain add nvidia` | ~35/min | large open models, rotating catalogue |
 | Cerebras | `brain add cerebras` | trial credits | fastest inference; not a permanent floor |
 | Mistral | `brain add mistral` | ~50/min | small, quick models |
+| Requesty | `brain add requesty` | 20/min, 200/day | **free models only**, enforced by an allowlist; no card |
 | OpenAI (BYO) | `brain add openai` | your own billing | **never** used by an alias; pin it explicitly with `openai/<model>` |
 
-`brain add --auto` is the semi-automatic path: it prints the signup URL for each
-provider you are missing, waits while you create the key, and reads it from the
-clipboard when you press Enter (Windows; elsewhere paste it at the prompt).
+`brain add --auto` is the semi-automatic path: it opens the signup page for each
+provider you are missing, watches the clipboard for a new key (Windows), then
+validates and seals it. If it sees nothing, it waits for a paste. `--no-open`
+keeps the browser closed. It never creates an account or generates a key —
+providers forbid that, and a second key on one account adds no quota.
+
+`brain add <provider> --chat` sends one tiny chat through the new key after
+model discovery. A public `/models` endpoint can accept a wrong key; this check
+catches that and refuses to store it. A 429 or a network error is shown as a
+warning, not a refusal, because it says nothing about the key.
 
 `brain add --list` shows the same table with live signup links.
 `brain add --remove <provider>` clears every key for that provider (or pass a
@@ -621,13 +629,13 @@ once); after that both are offline.
 
 ```bash
 bun run typecheck      # tsc, strict
-bun run test           # 426 checks: migrations, local, replay, features, daemon ops, Worker, settlement, workerd, capacity
+bun run test           # 437 checks: migrations, local, replay, features, daemon ops, Worker, settlement, workerd, capacity
 bun test/migrations.ts # 30 checks: v1 upgrade over SQLite and D1, v2/v3 ledger drop and repair on both, row preservation, lease, warm boot, future schema
-bun test/e2e.ts        # 124 local checks against a fake upstream
+bun test/e2e.ts        # 125 local checks against a fake upstream
 bun test/relay.ts      # 19 checks: heartbeat, first-frame deadline, mid-stream errors, SSE fuzz
 bun test/features.ts   # 62 checks: tokens, idempotency, cache, caps, headroom, audio failures, stats, eval
-bun test/ops.ts        # 42 checks: real stop/restart with custom port + token
-bun test/custom-provider.ts # 10 checks: custom provider file, alias, chat
+bun test/ops.ts        # 45 checks: real stop/restart with custom port + token
+bun test/custom-provider.ts # 17 checks: custom provider file, alias, chat, free guard, opt-in chat check
 bun test/worker-e2e.ts # 21 Worker checks over a D1-shaped store
 bun test/worker-settlement.ts # 22 checks: exact failure/release settlement over D1
 bun test/worker.ts     # 12 checks: deploy bundle in workerd + local D1

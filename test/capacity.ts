@@ -32,6 +32,11 @@ process.env.NO_COLOR = "1"
 let pass = 0
 let fail = 0
 
+/** A day refusal must name the next UTC midnight, not a minute wait. */
+function secondsToDayReset(): number {
+  return Math.round(((dayBucket() + 1) * DAY - Date.now()) / 1000)
+}
+
 function check(name: string, condition: boolean, detail?: string): void {
   if (condition) {
     pass += 1
@@ -249,7 +254,7 @@ async function main(): Promise<void> {
   )
   check(
     "the refusal names the closed day, not a 30s wait",
-    Number(noSlot.headers.get("retry-after")) > 3600,
+    Math.abs(Number(noSlot.headers.get("retry-after")) - secondsToDayReset()) <= 60,
     String(noSlot.headers.get("retry-after")),
   )
 
@@ -329,7 +334,11 @@ async function main(): Promise<void> {
       third.status === 429 && /daily requests 2\/2/.test(JSON.stringify(thirdBody)),
       `${third.status} ${JSON.stringify(thirdBody).slice(0, 300)}`,
     )
-    check("it says when the app window reopens", Number(third.headers.get("retry-after")) > 3600, String(third.headers.get("retry-after")))
+    check(
+      "it says when the app window reopens",
+      Math.abs(Number(third.headers.get("retry-after")) - secondsToDayReset()) <= 60,
+      String(third.headers.get("retry-after")),
+    )
     check("the refused request never reached a provider", (await appStore.readUsage(appKey.id, "1d", dayBucket())).req === 2, JSON.stringify(await appStore.readUsage(appKey.id, "1d", dayBucket())))
   } finally {
     delete process.env.BRAIN_APP_RPD

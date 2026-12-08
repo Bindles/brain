@@ -1,13 +1,19 @@
 import type { Cred, Provider } from "../providers/catalog"
-import { providerById } from "../providers/catalog"
+import { inferModel, providerById } from "../providers/catalog"
 import { applyModelList } from "../providers/refresh"
 import type { CachedVault, Vault } from "../crypto/seal"
 import { fingerprintOf, hintOf } from "../crypto/seal"
 import type { Store } from "../store/store"
-import { validateCredential } from "../providers/discover"
+import { probeChat, validateCredential } from "../providers/discover"
 import { packCred, unpackCred } from "./cred"
 
-export type AddOptions = { label?: string; account?: string; validate?: boolean }
+export type AddOptions = {
+  label?: string
+  account?: string
+  validate?: boolean
+  /** Send one tiny chat through the key before storing it. */
+  chat?: boolean
+}
 
 export type AddResult = {
   provider: Provider
@@ -15,7 +21,18 @@ export type AddResult = {
   hint: string
   models: number
   replaced: boolean
+  /** True when the opt-in chat probe got an answer. */
+  chat?: boolean
   warning?: string
+}
+
+/** A chat model to probe: discovered first, then the built-in seeds. */
+function probeModel(provider: Provider, discovered: string[]): string {
+  const fromList = discovered.find((id) => !inferModel(id).embed)
+  if (fromList) return fromList
+  const seed = provider.seeds.find((m) => !m.embed && !inferModel(m.id).embed)
+  if (seed) return seed.id
+  throw new Error(`cannot run --chat: no chat model is known for ${provider.name}. Run without --no-validate so discovery can pick one.`)
 }
 
 export async function addCredential(
@@ -45,6 +62,19 @@ export async function addCredential(
     discovered = check.models
   }
 
+  let chatOk = false
+  let chatWarning: string | undefined
+  if (opts.chat) {
+    const probe = await probeChat(provider, cred, probeModel(provider, discovered))
+    if (!probe.ok && probe.authFailure) {
+      throw new Error(
+        `the test chat failed: ${provider.name} rejected the key (${probe.status})${probe.error ? ` — ${probe.error}` : ""}`,
+      )
+    }
+    if (probe.ok) chatOk = true
+    else chatWarning = `the test chat did not pass (${probe.status || "no answer"}${probe.error ? `: ${probe.error}` : ""}); the key is stored but not proven.`
+  }
+
   const fingerprint = fingerprintOf(key)
   const existing = await store.findKey(provider.id, fingerprint)
   const secret = await vault.seal(packCred({ key, account: cred.account }))
@@ -61,7 +91,14 @@ export async function addCredential(
       hint,
       models,
       replaced: true,
-      warning: `this key was already in the pool — refreshed it instead of adding a duplicate`,
+      chat: opts.chat ? chatOk : undefined,
+      warning:
+        [
+          `this key was already in the pool — refreshed it instead of adding a duplicate`,
+          chatWarning,
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined,
     }
   }
 
@@ -84,12 +121,17 @@ export async function addCredential(
   // leave the decision alone: it may genuinely be a second project.
   const siblings = (await store.listKeys(provider.id)).length
   const warning =
-    siblings > 1
-      ? `${siblings} keys stored for ${provider.name}. Quota is per account/project, not per key — a second key usually adds nothing.`
-      : undefined
+    [
+      siblings > 1
+        ? `${siblings} keys stored for ${provider.name}. Quota is per account/project, not per key — a second key usually adds nothing.`
+        : undefined,
+      chatWarning,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined
 
   const models = await applyModelList(store, provider, discovered)
-  return { provider, id, hint, models, replaced: false, warning }
+  return { provider, id, hint, models, replaced: false, chat: opts.chat ? chatOk : undefined, warning }
 }
 
 export async function removeCredential(store: Store, id: string): Promise<boolean> {

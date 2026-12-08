@@ -9,9 +9,9 @@
 - [x] Sealed key vault (DPAPI / AES), key discovery from env and `.env`.
 - [x] CLI: `serve`, `scan`, `add`, `status`, `point`, per-command help.
 - [x] Worker + D1 path, same router, keys from `BRAIN_KEYS`.
-- [x] Local suite: 124 checks. Worker handler: 21 checks. Settlement over D1:
+- [x] Local suite: 125 checks. Worker handler: 21 checks. Settlement over D1:
   22 checks. workerd: 12 checks. Capacity and exhaustion proof: 84 checks
-  (263 at the 1.0 gate; 426 after Phase 5).
+  (263 at the 1.0 gate; 437 after Phase 5).
 - [x] Live preview and production deployments on Freebuff Sites, each with its
   own D1 and token.
 
@@ -134,8 +134,7 @@
   are compared with the stored counters, and the slow request is asserted to
   still be in flight when the gate refuses the second, so "reached" and "never
   left" are proven rather than assumed.
-- [x] **Release gate.** `bun run verify` runs typecheck, all 426 behavioural
-  checks, real daemon stop/restart coverage, the query/latency/RSS bench (13
+- [x] **Release gate.** `bun run verify` runs typecheck, all 437 behavioural checks, real daemon stop/restart coverage, the query/latency/RSS bench (13
   ops, p95 ≤ 5 ms, ≤ 12 MB growth, 50-way p95 ≤ 100 ms), the build, the
   compiled-daemon startup/RSS check, the
   Worker build, and a bundle-size gate (`scripts/check-bundle.ts`).
@@ -194,6 +193,17 @@
   `BRAIN_PROVIDERS` / `~/.brain/providers.json` register extra OpenAI-compatible
   providers, aliases and models without editing source; the Worker and CLI
   load the same registry.
+- [x] **Requesty fallback and guided setup.** Requesty is a built-in free
+  provider with an explicit free-model allowlist (`freeIds`), so its 600+ paid
+  catalogue can never enter the ladder; the guard is applied at discovery and
+  again at routing. `brain add --auto` opens each signup page, watches the
+  clipboard for a new key, validates and seals it, and falls back to a paste;
+  `--no-open` keeps the browser closed. It creates no account and generates no
+  key, which `test/capacity.ts` still proves. `test/custom-provider.ts` adds the
+  free-guard checks and `test/ops.ts` covers the clipboard shape check.
+  `brain add <provider> --chat` sends one tiny chat before storing the key, so
+  a key that only passes a public model list is caught; `test/mock.ts` serves
+  such a key and `test/custom-provider.ts` proves it is refused.
 - [x] **Ops and lifecycle.** `brain backup|restore`, `brain stop|restart`,
   `brain service install` (systemd/launchd/Task Scheduler), a dependency-free
   uptime checker and GitHub Actions verify/uptime workflows. `test/ops.ts`
@@ -209,7 +219,6 @@
   response; tests cover the 5xx and network-error cooldowns, that a cooled key
   is skipped, and that three 5xx responses open the breaker. `/v1/messages/count_tokens` asks Gemini's `countTokens` for
   the model that will answer and falls back to the local estimate elsewhere.
-- [x] **Release gate.** `typecheck`, 426 checks, bench (13 ops, p95 ≤ 5 ms,
-  ≤ 12 MB), build, compiled-daemon startup/RSS, Worker build and bundle gate
+- [x] **Release gate.**   `typecheck`, 437 checks, bench (13 ops, p95 ≤ 5 ms, ≤ 12 MB), build, compiled-daemon startup/RSS, Worker build and bundle gate
   all pass; `bun run install:bin` puts the compiled binary (34 MB RSS at boot)
   on PATH.

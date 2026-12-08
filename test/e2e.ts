@@ -773,6 +773,12 @@ async function main(): Promise<void> {
   }
   const addOut = await cli(["add", "groq", "--key", "test-groq-ok"], env)
   check("brain add works", addOut.code === 0 && /added/.test(addOut.out), addOut.err || addOut.out)
+  const chatAddOut = await cli(["add", "groq", "--key", "test-listok-only", "--chat"], env)
+  check(
+    "brain add --chat refuses a key the chat endpoint rejects",
+    chatAddOut.code !== 0 && /test chat failed/.test(chatAddOut.err + chatAddOut.out),
+    chatAddOut.err || chatAddOut.out,
+  )
   const statusOut = await cli(["status"], env)
   check("brain status works", statusOut.code === 0 && /pool/.test(statusOut.out), statusOut.err || statusOut.out)
   check("status lists the key", /q-ok/.test(statusOut.out), statusOut.out)

@@ -84,7 +84,7 @@ ${paint.bold("FLAGS")}
   any     --help  --version
   serve   --port 8787  --host 127.0.0.1  --token <t>  --debug  --no-warm
   scan    --dry-run
-  add     --key <k|-> --account <id> --label <l> --no-validate --remove <id>
+  add     --key <k|-> --account <id> --label <l> --chat --no-validate --remove <id>
   status  --json  --events  --show-token
   doctor  --json  --url <url>  --token <t>
   token   add <label> --rpm <n> --rpd <n> --tpd <n> --models <list> --admin
@@ -158,6 +158,8 @@ export async function main(argv: string[]): Promise<void> {
           account: flagString(parsed.flags, "account"),
           label: flagString(parsed.flags, "label"),
           auto: flagBool(parsed.flags, "auto"),
+          open: !flagBool(parsed.flags, "no-open"),
+          chat: flagBool(parsed.flags, "chat"),
           list: flagBool(parsed.flags, "list"),
           noValidate: flagBool(parsed.flags, "no-validate"),
           remove: flagString(parsed.flags, "remove"),

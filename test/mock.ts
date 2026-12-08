@@ -73,6 +73,12 @@ async function handler(req: Request, calls: MockCalls): Promise<Response> {
     return new Response(JSON.stringify({ object: "list", data: ids.map((id) => ({ id, object: "model" })) }), { headers: JSON_HEADERS })
   }
 
+  // A public /models endpoint can accept a key that chat rejects. This key
+  // proves the opt-in chat check catches that before the key is stored.
+  if (key.includes("listok")) {
+    return new Response(JSON.stringify({ error: { message: "invalid api key provided" } }), { status: 401, headers: JSON_HEADERS })
+  }
+
   if (path.includes(":countTokens")) {
     return new Response(JSON.stringify({ totalTokens: 42 }), { headers: JSON_HEADERS })
   }

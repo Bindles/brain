@@ -116,6 +116,57 @@ export async function validateCredential(p: Provider, cred: Cred, timeoutMs = 12
   }
 }
 
+export type ChatProbe = {
+  ok: boolean
+  status: number
+  error?: string
+  /** 401/403 means the key itself is wrong, not a busy or broken provider. */
+  authFailure: boolean
+}
+
+function errorText(text: string): string {
+  try {
+    const json = JSON.parse(text)
+    const message = json?.error?.message ?? json?.message ?? json?.error
+    if (typeof message === "string" && message.trim()) return message.trim().slice(0, 200)
+  } catch {
+    /* not JSON: fall back to the body */
+  }
+  return text.replace(/\s+/g, " ").trim().slice(0, 200)
+}
+
+/**
+ * One tiny chat through the credential. `/models` is sometimes public, so a
+ * wrong key can pass discovery; this proves the chat endpoint accepts it
+ * before `brain add --chat` stores it.
+ */
+export async function probeChat(p: Provider, cred: Cred, model: string, timeoutMs = 20_000): Promise<ChatProbe> {
+  const url = `${baseUrl(p, cred)}/chat/completions`
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { ...headersFor(p, cred), "content-type": "application/json" },
+      body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with OK." }] }),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    const text = await res.text()
+    if (res.ok) return { ok: true, status: res.status, authFailure: false }
+    return {
+      ok: false,
+      status: res.status,
+      authFailure: res.status === 401 || res.status === 403,
+      error: errorText(text) || `chat returned ${res.status}`,
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      authFailure: false,
+      error: `could not reach ${new URL(url).host}: ${(err as Error).message}`,
+    }
+  }
+}
+
 export function extractModelIds(text: string): string[] {
   return extractModels(text).map((model) => model.id)
 }

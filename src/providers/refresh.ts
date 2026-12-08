@@ -19,7 +19,9 @@ export async function applyModelList(store: Store, provider: Provider, ids: stri
     // Embedding models are useful on their own route; other non-chat families
     // are noise that would otherwise answer 4xx before a chat model is reached.
     if (!guess.embed && NOT_CHAT.test(id)) return false
-    return provider.freeOnly ? id.endsWith(":free") : true
+    if (provider.freeOnly && !id.endsWith(":free")) return false
+    if (provider.freeIds && !provider.freeIds.includes(id)) return false
+    return true
   })
   const capsById = new Map((metadata ?? []).map((model) => [model.id, model.caps]))
   const rows = filtered.map((id) => {

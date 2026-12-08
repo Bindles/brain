@@ -9,6 +9,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { looksLikeKey } from "../src/commands/key-input"
 
 const ROOT = join(import.meta.dir, "..")
 const HOME = mkdtempSync(join(tmpdir(), "brain-ops-"))
@@ -28,6 +29,11 @@ function check(name: string, condition: boolean, detail?: string): void {
   fail += 1
   console.log(`  FAIL ${name}${detail ? `\n       ${detail.slice(0, 500)}` : ""}`)
 }
+
+console.log("\nkey-shaped clipboard values")
+check("a token-shaped value is accepted", looksLikeKey("rq_live_0123456789abcdef"))
+check("a signup URL is rejected", !looksLikeKey("https://app.requesty.ai/sign-up"))
+check("a short value is rejected", !looksLikeKey("sk-brain"))
 
 function env(extra: Record<string, string> = {}): Record<string, string> {
   const out = { ...process.env, BRAIN_HOME: HOME, BRAIN_DB: join(HOME, "brain.db"), NO_COLOR: "1" } as Record<string, string>

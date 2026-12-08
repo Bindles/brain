@@ -32,6 +32,8 @@ export type Provider = {
   discover: boolean
   /** OpenRouter: only models that cost nothing. */
   freeOnly?: boolean
+  /** An explicit allowlist when a provider's catalogue also lists paid models. */
+  freeIds?: string[]
   headers?: Record<string, string>
   /** Some gateways reject stream_options; skip it there. */
   streamUsage?: boolean
@@ -158,6 +160,35 @@ export const PROVIDERS: Provider[] = [
     seeds: [
       { id: "mistral-small-latest", tier: "small", vision: true },
       { id: "open-mistral-nemo", tier: "small" },
+    ],
+  },
+  {
+    id: "requesty",
+    name: "Requesty (free models)",
+    base: () => "https://router.requesty.ai/v1",
+    keyEnv: ["REQUESTY_API_KEY"],
+    signup: "https://app.requesty.ai/sign-up",
+    kind: "free",
+    limits: free(20, 200, 1_000_000),
+    discover: true,
+    streamUsage: true,
+    // Requesty's catalogue mixes paid and free models behind one key. Only
+    // these ids may ever enter the pool; the guard is enforced again at
+    // routing time, so a stale row cannot spend money either.
+    freeIds: [
+      "nvidia/nemotron-3-ultra-550b-a55b",
+      "nvidia/nemotron-3-super-120b-a12b",
+      "nvidia/nemotron-3-nano-30b-a3b",
+      "google/gemma-4-31b-it",
+      "poolside/laguna-m.1",
+      "mistral/leanstral-1-5",
+    ],
+    blurb: "One free key, several free models. 200 requests/day, no card.",
+    seeds: [
+      { id: "nvidia/nemotron-3-ultra-550b-a55b", tier: "large", caps: { tools: true, context: 1_000_000 } },
+      { id: "nvidia/nemotron-3-super-120b-a12b", tier: "large", caps: { tools: true, context: 1_000_000 } },
+      { id: "nvidia/nemotron-3-nano-30b-a3b", tier: "small", caps: { tools: true, context: 1_000_000 } },
+      { id: "google/gemma-4-31b-it", tier: "small", caps: { context: 262_144 } },
     ],
   },
   {
@@ -391,6 +422,7 @@ export function inferModel(id: string): { tier: Tier; vision: boolean; embed: bo
 
 /** OpenRouter's free shelf only. Never let a :free request escape into paid models. */
 export function isFreeModel(p: Provider, id: string): boolean {
+  if (p.freeIds && !p.freeIds.includes(id)) return false
   if (!p.freeOnly) return true
   return id.endsWith(":free")
 }

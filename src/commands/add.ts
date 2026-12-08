@@ -7,6 +7,7 @@ import type { Store } from "../store/store"
 import { makeStore } from "../store/store"
 import type { Vault } from "../crypto/vault"
 import { die, humanCount, paint } from "./format"
+import { looksLikeKey } from "./key-input"
 
 export type AddOptions = {
   provider?: string
@@ -14,6 +15,10 @@ export type AddOptions = {
   account?: string
   label?: string
   auto?: boolean
+  /** `--no-open` skips the browser launch and the clipboard wait. */
+  open?: boolean
+  /** `--chat` sends one tiny chat through a new key before storing it. */
+  chat?: boolean
   list?: boolean
   noValidate?: boolean
   remove?: string
@@ -62,6 +67,42 @@ async function clipboard(): Promise<string> {
   }
 }
 
+function openInBrowser(url: string): void {
+  if (!url) return
+  const cmd =
+    process.platform === "win32"
+      ? ["cmd.exe", "/c", "start", "", url]
+      : process.platform === "darwin"
+        ? ["open", url]
+        : ["xdg-open", url]
+  try {
+    const proc = Bun.spawn({ cmd, stdout: "ignore", stderr: "ignore", stdin: "ignore" })
+    // A closed browser must not leave an unhandled rejection behind.
+    proc.exited.catch(() => {})
+  } catch {
+    /* no browser is not a failed setup */
+  }
+}
+
+/**
+ * Watch the clipboard for a value that is new and key-shaped. The user still
+ * creates the account and clicks the provider's own button; this only saves
+ * the copy/paste step. A timeout falls back to the normal paste prompt.
+ */
+async function waitForClipboard(timeoutMs: number, previous: string): Promise<string> {
+  if (!clipSupported || timeoutMs <= 0) return ""
+  console.log(paint.dim(`  watching the clipboard for ${Math.round(timeoutMs / 1000)} s...`))
+  const started = Date.now()
+  let last = previous.trim()
+  while (Date.now() - started < timeoutMs) {
+    const value = (await clipboard()).trim()
+    if (value && value !== last && looksLikeKey(value)) return value
+    if (value) last = value
+    await Bun.sleep(1000)
+  }
+  return ""
+}
+
 function printProviders(): void {
   console.log(`\n${paint.bold("free providers")} ${paint.dim("(add one, capacity stacks)")}\n`)
   for (const p of providerOrder().map((id) => providerById(id)!)) {
@@ -77,7 +118,7 @@ function printProviders(): void {
     console.log(paint.dim(`Also accepted if you already have them: ${byo.map((p) => `${p.id} (${p.keyEnv[0]})`).join(", ")}.`))
     console.log(paint.dim("They are never used to buy capacity; the pool only spends money you already committed.\n"))
   }
-  console.log(paint.dim("flags: --key <k|->  --account <id>  --label <l>  --no-validate"))
+  console.log(paint.dim("flags: --key <k|->  --account <id>  --label <l>  --chat  --no-validate  --no-open"))
   console.log(paint.dim("       --remove <id|provider>   remove one key, or every key a provider has\n"))
 }
 
@@ -88,9 +129,11 @@ async function promptFor(providerId: string): Promise<string> {
   if (key === "s") return "\u0000skip"
   if (!key) {
     const clip = await clipboard()
-    if (clip) {
+    if (clip && looksLikeKey(clip)) {
       key = clip
       console.log(`  ${paint.dim(`using clipboard: ${hintOf(clip)}`)}`)
+    } else if (clip) {
+      console.log(`  ${paint.dim("the clipboard does not look like a key")}`)
     }
   }
   if (!key) return "\u0000skip"
@@ -102,14 +145,14 @@ async function promptFor(providerId: string): Promise<string> {
   return key
 }
 
-async function autoWalk(store: Store, vault: Vault): Promise<void> {
+async function autoWalk(store: Store, vault: Vault, open: boolean, chat: boolean): Promise<void> {
   const have = new Set((await store.listKeys()).filter((k) => k.status === "active").map((k) => k.provider))
   const missing = providerOrder().filter((id) => !have.has(id))
   if (!missing.length) {
     console.log("Every free provider already has a key. Nothing to add.")
     return
   }
-  console.log(`\n${paint.bold("guided setup")} ${paint.dim("— one browser tab per provider, free accounts only")}`)
+  console.log(`\n${paint.bold("guided setup")} ${paint.dim(open ? "— one browser tab per provider, free accounts only" : "— free accounts only")}`)
   console.log(
     paint.dim(
       clipSupported
@@ -117,12 +160,27 @@ async function autoWalk(store: Store, vault: Vault): Promise<void> {
         : "Copy the key from the provider page, then paste it here.",
     ),
   )
+  let lastClip = ""
   for (const id of missing) {
     const provider = providerById(id)!
     console.log(`\n${paint.bold(provider.name)} ${paint.dim(`(${provider.limits.rpm}/min free)`)}`)
     console.log(`  ${provider.blurb}`)
     console.log(`  open  ${paint.cyan(provider.signup)}`)
-    const answer = await promptFor(id)
+    if (open) openInBrowser(provider.signup)
+    const clipped = await waitForClipboard(open ? 45_000 : 0, lastClip)
+    let answer: string
+    if (clipped) {
+      lastClip = clipped
+      console.log(`  ${paint.dim(`clipboard: ${hintOf(clipped)}`)}`)
+      if (provider.needsAccount) {
+        const account = await readLine(`  ${provider.accountEnv?.[0] ?? "account id"}: `)
+        answer = account ? `${clipped}\u0000${account}` : "\u0000skip"
+      } else {
+        answer = clipped
+      }
+    } else {
+      answer = await promptFor(id)
+    }
     if (answer === "\u0000quit") break
     if (answer === "\u0000skip") {
       console.log(paint.dim("  skipped"))
@@ -130,8 +188,8 @@ async function autoWalk(store: Store, vault: Vault): Promise<void> {
     }
     const [key, account] = answer.split("\u0000")
     try {
-      const res = await addCredential(store, vault, id, { key, account })
-      console.log(`  ${paint.green("added")} ${res.hint} ${paint.dim(`(${res.models} models discovered)`)}`)
+      const res = await addCredential(store, vault, id, { key, account }, { chat })
+      console.log(`  ${paint.green("added")} ${res.hint} ${paint.dim(`(${res.models} models discovered${res.chat ? " · chat ok" : ""})`)}`)
       if (res.warning) console.log(paint.yellow(`  ${res.warning}`))
     } catch (err) {
       console.log(`  ${paint.red("failed:")} ${(err as Error).message}`)
@@ -162,7 +220,7 @@ export async function addCommand(opts: AddOptions): Promise<void> {
   }
 
   if (opts.auto) {
-    await autoWalk(store, vault)
+    await autoWalk(store, vault, opts.open !== false, opts.chat === true)
     return
   }
 
@@ -180,9 +238,11 @@ export async function addCommand(opts: AddOptions): Promise<void> {
     key = await readLine(`  paste the key${clipSupported ? " (Enter = clipboard)" : ""}: `)
     if (!key) {
       const clip = await clipboard()
-      if (clip) {
+      if (clip && looksLikeKey(clip)) {
         key = clip
         console.log(`  ${paint.dim(`using clipboard: ${hintOf(clip)}`)}`)
+      } else if (clip) {
+        console.log(paint.dim("  the clipboard does not look like a key"))
       }
     }
   }
@@ -201,13 +261,14 @@ export async function addCommand(opts: AddOptions): Promise<void> {
     vault,
     provider.id,
     { key: key.trim(), account },
-    { label: opts.label, validate: !opts.noValidate },
+    { label: opts.label, validate: !opts.noValidate, chat: opts.chat },
   )
 
   console.log("")
   console.log(`  ${paint.green("added")}  ${result.provider.name} ${result.hint}${result.replaced ? paint.dim(" (refreshed)") : ""}`)
   console.log(`  models  ${result.models ? `${result.models} discovered` : paint.dim("none discovered; seeds will be used")}`)
   console.log(`  limits  ${result.provider.limits.rpm}/min, ${humanCount(result.provider.limits.rpd)}/day`)
+  if (result.chat) console.log(`  chat    one tiny request answered`)
   if (result.warning) console.log(`  ${paint.yellow("note")}    ${result.warning}`)
   console.log("")
   console.log(paint.dim("next: brain status   |   brain point codefield"))
