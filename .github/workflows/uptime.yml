@@ -1,0 +1,33 @@
+# Availability check for the published gateway.
+#
+# Add a repository secret named BRAIN_PRODUCTION_TOKEN holding the production
+# bearer. This workflow only observes the deployment; it creates no deployment
+# and never prints the token.
+name: uptime
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Write the token to a private file
+        env:
+          BRAIN_PRODUCTION_TOKEN: ${{ secrets.BRAIN_PRODUCTION_TOKEN }}
+        run: printf '%s' "$BRAIN_PRODUCTION_TOKEN" > token.txt
+      - name: Probe health, auth and models
+        run: bun scripts/uptime.ts https://brain-gateway-ub4yli.freebuff.site token.txt
+      - name: Remove the token file
+        if: always()
+        run: rm -f token.txt

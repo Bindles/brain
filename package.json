@@ -1,0 +1,30 @@
+{
+  "name": "brain",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "One inference gateway for every app: free-provider pool, one base URL, one token, local or hosted.",
+  "bin": { "brain": "./bin/brain.ts" },
+  "scripts": {
+    "dev": "bun --watch bin/brain.ts serve",
+    "build": "bun build --compile --minify --outfile dist/brain.exe bin/brain.ts",
+    "build:worker": "bun scripts/build-site.ts",
+    "install:bin": "bun scripts/install-bin.ts",
+    "smoke": "bun scripts/smoke.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test/migrations.ts && bun test/e2e.ts && bun test/relay.ts && bun test/features.ts && bun test/ops.ts && bun test/custom-provider.ts && bun test/worker-e2e.ts && bun test/worker-settlement.ts && bun test/worker.ts && bun test/capacity.ts",
+    "bench": "bun test/bench.ts",
+    "startup": "bun test/startup.ts",
+    "verify": "bun run typecheck && bun run test && bun run bench && bun run build && bun run startup && bun run build:worker && bun scripts/check-bundle.ts",
+    "test:local": "bun test/e2e.ts && bun test/worker-e2e.ts",
+    "test:workerd": "bun test/worker.ts",
+    "deploy": "bun x wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^4.9.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.2"
+  }
+}
