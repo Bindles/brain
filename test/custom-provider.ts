@@ -14,7 +14,7 @@ import { addCredential } from "../src/keys/pool"
 import { resolveChoices, syncAllSeeds } from "../src/router/ladder"
 import { sqliteDb } from "../src/store/db-sqlite"
 import { makeStore } from "../src/store/store"
-import { applyCustomProviders, isFreeModel, normalizeModel, providerById } from "../src/providers/catalog"
+import { applyCustomProviders, isFreeModel, normalizeModel, providerById, setBaseOverride } from "../src/providers/catalog"
 import { applyModelList } from "../src/providers/refresh"
 
 const PORT = 9925
@@ -111,6 +111,46 @@ async function main(): Promise<void> {
   )
   const probed = await addCredential(store, plainVault, "customx", { key: "test-custom-ok" }, { chat: true })
   check("a working key passes the chat check", probed.chat === true, JSON.stringify(probed))
+
+  console.log("\nthe probe stays on the free allowlist")
+  setBaseOverride("requesty", `http://127.0.0.1:${PORT}/requesty/v1`)
+  const requestyProbe = await addCredential(
+    store,
+    plainVault,
+    "requesty",
+    { key: "test-requesty-probe-1234" },
+    { chat: true },
+  )
+  check("a Requesty key passes the chat check on a free model", requestyProbe.chat === true, JSON.stringify(requestyProbe))
+  check(
+    "the probe skipped the paid model and used the allowlist",
+    mock.calls.chatModels.at(-1) === "google/gemma-4-31b-it",
+    String(mock.calls.chatModels.at(-1)),
+  )
+
+  console.log("\nthe probe skips free non-chat models")
+  applyCustomProviders(
+    JSON.stringify({
+      providers: [
+        {
+          id: "probeup",
+          name: "Probe Up",
+          base: `http://127.0.0.1:${PORT}/probe/v1`,
+          kind: "free",
+          limits: { rpm: 100, rpd: 5000, tpd: 500_000 },
+        },
+      ],
+    }),
+  )
+  const probeMark = mock.calls.chatModels.length
+  const chatFilteredProbe = await addCredential(store, plainVault, "probeup", { key: "test-probeup-1234" }, { chat: true })
+  check("a mixed free catalogue still passes on its chat model", chatFilteredProbe.chat === true, JSON.stringify(chatFilteredProbe))
+  const probedModels = mock.calls.chatModels.slice(probeMark)
+  check(
+    "the probe skipped the free image and audio models",
+    probedModels.join(",") === "free/chat-model",
+    JSON.stringify(probedModels),
+  )
 
   mock.stop(true)
   console.log(`\n${pass} passed, ${fail} failed`)

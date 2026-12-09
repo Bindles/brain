@@ -12,6 +12,12 @@ const MODELS: Record<string, string[]> = {
   groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
   gemini: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-embedding-001"],
   openrouter: ["meta-llama/llama-3.3-70b-instruct:free", "some/paid-model"],
+  // Paid models first, the way Requesty mixes its catalogue. The probe must
+  // skip them and pick the free allowlisted model.
+  requesty: ["openai/gpt-6", "google/gemma-4-31b-it", "nvidia/nemotron-3-nano-30b-a3b"],
+  // Free image and audio models first, a chat model last. A probe that skips
+  // the non-chat filter lands on one of the first two and gets a 400.
+  probe: ["free/image-model", "free/audio-tts-model", "free/chat-model"],
 }
 
 const JSON_HEADERS = { "content-type": "application/json" }
@@ -22,7 +28,14 @@ const JSON_HEADERS = { "content-type": "application/json" }
  * not have incremented either side. Per server, so two mocks in one process
  * cannot overwrite each other's counts.
  */
-export type MockCalls = { models: number; chat: number; embeddings: number; audio: number }
+export type MockCalls = {
+  models: number
+  chat: number
+  embeddings: number
+  audio: number
+  /** Every model id a chat request named, in order. */
+  chatModels: string[]
+}
 
 function family(path: string): string {
   // `/slow/<family>/...` is the same upstream, just late.
@@ -30,6 +43,8 @@ function family(path: string): string {
   if (real.startsWith("/groq/")) return "groq"
   if (real.startsWith("/gemini/")) return "gemini"
   if (real.startsWith("/openrouter/")) return "openrouter"
+  if (real.startsWith("/requesty/")) return "requesty"
+  if (real.startsWith("/probe/")) return "probe"
   return "other"
 }
 
@@ -111,6 +126,18 @@ async function handler(req: Request, calls: MockCalls): Promise<Response> {
 
   calls.chat += 1
   const body: any = await req.json().catch(() => ({}))
+  calls.chatModels.push(String(body.model ?? ""))
+
+  // The paid half of a mixed catalogue. A probe that lands here spent money.
+  if (String(body.model ?? "").includes("gpt-6")) {
+    return new Response(JSON.stringify({ error: { message: "this model is not free" } }), { status: 402, headers: JSON_HEADERS })
+  }
+
+  // Free is not enough: an image or audio model answers chat with a 400. A
+  // probe that lands here picked the wrong kind of free model.
+  if (/\b(image|imagen|tts|audio|speech)\b/i.test(String(body.model ?? ""))) {
+    return new Response(JSON.stringify({ error: { message: "this model does not support chat completions" } }), { status: 400, headers: JSON_HEADERS })
+  }
 
   if (key.includes("limit")) {
     return new Response(JSON.stringify({ error: { message: "rate limit reached for requests per day" } }), {
@@ -221,7 +248,7 @@ async function handler(req: Request, calls: MockCalls): Promise<Response> {
 }
 
 export function startMock(port = 9911) {
-  const calls: MockCalls = { models: 0, chat: 0, embeddings: 0, audio: 0 }
+  const calls: MockCalls = { models: 0, chat: 0, embeddings: 0, audio: 0, chatModels: [] }
   const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: (req) => handler(req, calls) })
   return Object.assign(server, { calls })
 }

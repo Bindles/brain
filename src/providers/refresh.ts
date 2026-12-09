@@ -12,13 +12,23 @@ import { validateCredential, type DiscoveredModel } from "./discover"
 const NOT_CHAT =
   /(embed|bge|gte-|e5-|text-embedding|aqa|image|imagen|veo|tts|audio|speech|transcribe|whisper|realtime|dall-e|sora|lyria|genie|nano-banana|robotics|computer-use|deep-research|antigravity|guard|safety|rerank|moderation|\bdecision\b|\blive\b|\bomni\b)/i
 
+/**
+ * True when an id can answer a chat request. Embeddings take their own route,
+ * and image, speech, live and agent families answer chat with a 4xx. The chat
+ * probe uses this same rule, so it never tests a key on a model the router
+ * would not have stored.
+ */
+export function isChatModel(id: string): boolean {
+  return !inferModel(id).embed && !NOT_CHAT.test(id)
+}
+
 /** Store a discovered model list, keeping OpenRouter on its free shelf. */
 export async function applyModelList(store: Store, provider: Provider, ids: string[], metadata?: DiscoveredModel[]): Promise<number> {
   const filtered = ids.filter((id) => {
     const guess = inferModel(id)
     // Embedding models are useful on their own route; other non-chat families
     // are noise that would otherwise answer 4xx before a chat model is reached.
-    if (!guess.embed && NOT_CHAT.test(id)) return false
+    if (!guess.embed && !isChatModel(id)) return false
     if (provider.freeOnly && !id.endsWith(":free")) return false
     if (provider.freeIds && !provider.freeIds.includes(id)) return false
     return true

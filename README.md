@@ -283,8 +283,10 @@ providers forbid that, and a second key on one account adds no quota.
 
 `brain add <provider> --chat` sends one tiny chat through the new key after
 model discovery. A public `/models` endpoint can accept a wrong key; this check
-catches that and refuses to store it. A 429 or a network error is shown as a
-warning, not a refusal, because it says nothing about the key.
+catches that and refuses to store it. The probe uses the same chat-model filter
+as discovery, so it never tests the key on a free image or audio model. A 429
+or a network error is shown as a warning, not a refusal, because it says
+nothing about the key.
 
 `brain add --list` shows the same table with live signup links.
 `brain add --remove <provider>` clears every key for that provider (or pass a
@@ -629,13 +631,13 @@ once); after that both are offline.
 
 ```bash
 bun run typecheck      # tsc, strict
-bun run test           # 437 checks: migrations, local, replay, features, daemon ops, Worker, settlement, workerd, capacity
+bun run test           # 441 checks: migrations, local, replay, features, daemon ops, Worker, settlement, workerd, capacity
 bun test/migrations.ts # 30 checks: v1 upgrade over SQLite and D1, v2/v3 ledger drop and repair on both, row preservation, lease, warm boot, future schema
 bun test/e2e.ts        # 125 local checks against a fake upstream
 bun test/relay.ts      # 19 checks: heartbeat, first-frame deadline, mid-stream errors, SSE fuzz
 bun test/features.ts   # 62 checks: tokens, idempotency, cache, caps, headroom, audio failures, stats, eval
 bun test/ops.ts        # 45 checks: real stop/restart with custom port + token
-bun test/custom-provider.ts # 17 checks: custom provider file, alias, chat, free guard, opt-in chat check
+bun test/custom-provider.ts # 21 checks: custom provider file, alias, chat, free guard, opt-in chat check, free-only probe, chat-only probe
 bun test/worker-e2e.ts # 21 Worker checks over a D1-shaped store
 bun test/worker-settlement.ts # 22 checks: exact failure/release settlement over D1
 bun test/worker.ts     # 12 checks: deploy bundle in workerd + local D1

@@ -1,6 +1,6 @@
 import type { Cred, Provider } from "../providers/catalog"
-import { inferModel, providerById } from "../providers/catalog"
-import { applyModelList } from "../providers/refresh"
+import { isFreeModel, providerById } from "../providers/catalog"
+import { applyModelList, isChatModel } from "../providers/refresh"
 import type { CachedVault, Vault } from "../crypto/seal"
 import { fingerprintOf, hintOf } from "../crypto/seal"
 import type { Store } from "../store/store"
@@ -26,13 +26,20 @@ export type AddResult = {
   warning?: string
 }
 
-/** A chat model to probe: discovered first, then the built-in seeds. */
+/**
+ * A chat model to probe: discovered first, then the built-in seeds. Only free
+ * or allowlisted chat models qualify: a provider with a paid catalogue must
+ * never get a paid chat, and a free image or audio model is not a chat model
+ * either. `isChatModel` is the same filter discovery uses to store models.
+ */
 function probeModel(provider: Provider, discovered: string[]): string {
-  const fromList = discovered.find((id) => !inferModel(id).embed)
+  const fromList = discovered.find((id) => isChatModel(id) && isFreeModel(provider, id))
   if (fromList) return fromList
-  const seed = provider.seeds.find((m) => !m.embed && !inferModel(m.id).embed)
+  const seed = provider.seeds.find((m) => isChatModel(m.id) && isFreeModel(provider, m.id))
   if (seed) return seed.id
-  throw new Error(`cannot run --chat: no chat model is known for ${provider.name}. Run without --no-validate so discovery can pick one.`)
+  throw new Error(
+    `cannot run --chat: no free chat model is known for ${provider.name}. Run without --no-validate so discovery can find one.`,
+  )
 }
 
 export async function addCredential(
